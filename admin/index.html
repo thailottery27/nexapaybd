@@ -1,75 +1,273 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Nexa Pay — Admin Panel</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #f4f6f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
-    .card { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); width: 100%; max-width: 420px; }
-    h1 { margin-top: 0; font-size: 1.4rem; color: #111827; }
-    label { display: block; margin-top: 1rem; font-size: 0.9rem; color: #374151; }
-    input, select { width: 100%; padding: 0.6rem; margin-top: 0.3rem; border: 1px solid #d1d5db; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
-    button { margin-top: 1.5rem; width: 100%; padding: 0.75rem; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; }
-    button:hover { background: #1d4ed8; }
-    .msg { margin-top: 1rem; font-size: 0.9rem; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NexaPay Admin — Isolated Control Panel</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --surface: #0e1526;
+    --surface-2: #151f36;
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f3f6fc;
+    --muted: #94a3b8;
+    --primary: #38bdf8;
+    --accent: #818cf8;
+    --success: #10b981;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 20px;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 600; }
+  .input, .textarea {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 10px 12px; font-size: 13px;
+  }
+  .btn {
+    border: none; border-radius: 10px; padding: 10px 14px; font-weight: 700;
+    cursor: pointer; font-size: 13px;
+  }
+  .btn-primary { background: linear-gradient(135deg, var(--primary), var(--accent)); color: #050811; width: 100%; }
+  .btn-ok { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); padding: 6px 10px; }
+  .btn-del { background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); padding: 6px 10px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 620px; }
+  th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { color: var(--muted); }
+  .hidden { display: none !important; }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; border: 1px solid var(--primary); color: var(--text);
+    padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; display: none;
+  }
+  .toast.show { display: block; }
+</style>
 </head>
 <body>
-  <div class="card">
-    <h1>Nexa Pay — Admin Panel</h1>
-    <form id="admin-form">
-      <label for="user-email">ইউজারের ইমেইল</label>
-      <input type="email" id="user-email" value="user@example.com" required />
-
-      <label for="balance">নতুন ব্যালেন্স</label>
-      <input type="number" id="balance" step="any" required />
-
-      <label for="status">স্ট্যাটাস</label>
-      <select id="status">
-        <option value="active">active</option>
-        <option value="pending">pending</option>
-        <option value="suspended">suspended</option>
-      </select>
-
-      <button type="submit">পরিবর্তন সেভ করুন</button>
-    </form>
-    <p class="msg" id="msg"></p>
+<div class="wrap">
+  <div id="loginBox" class="card" style="max-width:420px;margin:60px auto;">
+    <h2 style="margin-bottom:6px;">NexaPay Admin Login</h2>
+    <p style="color:var(--muted);font-size:12px;margin-bottom:14px;">Isolated route: <code>/admin</code></p>
+    <div style="margin-bottom:12px;">
+      <label>Admin Email</label>
+      <input id="loginEmail" class="input" value="admin@nexapay.com" />
+    </div>
+    <div style="margin-bottom:14px;">
+      <label>Password</label>
+      <input id="loginPass" type="password" class="input" value="admin123" />
+    </div>
+    <button class="btn btn-primary" onclick="loginAdmin()">Enter Admin Panel</button>
   </div>
 
-  <script type="module">
-    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-    import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
+  <div id="panelBox" class="hidden">
+    <div class="card top">
+      <div>
+        <h2>NexaPay Standalone Admin</h2>
+        <p style="color:var(--muted);font-size:12px;">Updates sync with root <code>index.html</code> via shared storage &amp; BroadcastChannel.</p>
+      </div>
+      <div class="row-actions">
+        <a class="btn btn-ok" href="../index.html" style="text-decoration:none;">Open User Site</a>
+        <button class="btn btn-del" onclick="logoutAdmin()">Logout</button>
+      </div>
+    </div>
 
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    const form = document.getElementById('admin-form');
-    const msgEl = document.getElementById('msg');
+    <div class="card">
+      <h3 style="margin-bottom:12px;">Settings &amp; Device Logos</h3>
+      <div class="grid">
+        <div><label>Website Name</label><input id="siteName" class="input" /></div>
+        <div><label>Admin Email</label><input id="adminEmail" class="input" /></div>
+        <div><label>Admin Password</label><input id="adminPass" class="input" /></div>
+        <div><label>Website Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="uploadLogo(event,'site')" /></div>
+        <div><label>Min Deposit (BDT)</label><input id="minDeposit" type="number" class="input" /></div>
+        <div><label>bKash Personal No.</label><input id="bkashNo" class="input" /></div>
+        <div><label>Nagad Personal No.</label><input id="nagadNo" class="input" /></div>
+        <div><label>Promo 1 Title</label><input id="promo0Title" class="input" /></div>
+        <div><label>Promo 1 URL</label><input id="promo0Url" class="input" /></div>
+        <div><label>Promo 1 Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="uploadLogo(event,'promo0')" /></div>
+        <div><label>Promo 2 Title</label><input id="promo1Title" class="input" /></div>
+        <div><label>Promo 2 URL</label><input id="promo1Url" class="input" /></div>
+        <div><label>Promo 2 Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="uploadLogo(event,'promo1')" /></div>
+      </div>
+      <div style="margin-top:12px;">
+        <label>Bangla Instruction</label>
+        <textarea id="instructionBn" class="textarea" rows="2"></textarea>
+      </div>
+      <div style="margin-top:12px;">
+        <button class="btn btn-primary" onclick="saveSettings()">Save &amp; Broadcast</button>
+      </div>
+    </div>
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      msgEl.textContent = 'আপডেট হচ্ছে...';
+    <div class="card">
+      <h3 style="margin-bottom:10px;">Deposits</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>User</th><th>Method</th><th>Amount</th><th>TrxID</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="depBody"></tbody>
+        </table>
+      </div>
+    </div>
 
-      const targetUserEmail = document.getElementById('user-email').value.trim();
-      const newBalance = Number(document.getElementById('balance').value);
-      const newStatus = document.getElementById('status').value;
+    <div class="card">
+      <h3 style="margin-bottom:10px;">Users</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Name</th><th>Gmail / Phone</th><th>Balance</th><th>Commission</th><th>KYC</th><th>Actions</th></tr></thead>
+          <tbody id="userBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
 
-      const { error } = await supabase
-        .from('user_accounts')
-        .update({
-          balance: newBalance,
-          status: newStatus,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('user_email', targetUserEmail);
+<script>
+  const STORAGE_KEY = 'nexapay_live_state_v4';
+  const defaultState = {
+    lang: 'en', siteName: 'NexaPay', adminEmail: 'admin@nexapay.com', adminPass: 'admin123', siteLogo: '',
+    minDeposit: 2000, bkashNo: '01700000000', nagadNo: '01800000000',
+    instructionBn: 'পার্সোনাল বিকাশ বা নগদ নাম্বারে Send Money করুন, নাম্বারে চাপ দিলে অটো কপি হবে। তারপর Transaction ID দিয়ে সাবমিট করুন।',
+    promos: [{ title: 'Promo 1', url: 'https://example.com', logo: '' }, { title: 'Promo 2', url: 'https://example.com', logo: '' }],
+    users: [], deposits: [], feed: [], currentUserId: null, activeTab: 'dashboard'
+  };
+  let bc = null;
+  try { if ('BroadcastChannel' in window) bc = new BroadcastChannel('nexapay_sync_v4'); } catch (e) {}
 
-      if (error) {
-        msgEl.textContent = 'আপডেট ব্যর্থ হয়েছে: ' + error.message;
-        msgEl.style.color = '#b91c1c';
-      } else {
-        msgEl.textContent = 'সফলভাবে আপডেট হয়েছে! ইউজার অ্যাকাউন্টে সাথে সাথেই দেখাবে।';
-        msgEl.style.color = '#166534';
-      }
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2400);
+  }
+  function loadState() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      return Object.assign({}, defaultState, parsed || {}, {
+        users: Array.isArray(parsed && parsed.users) ? parsed.users : [],
+        deposits: Array.isArray(parsed && parsed.deposits) ? parsed.deposits : [],
+        promos: Array.isArray(parsed && parsed.promos) && parsed.promos.length === 2 ? parsed.promos : defaultState.promos
+      });
+    } catch (e) { return Object.assign({}, defaultState); }
+  }
+  let state = loadState();
+  function saveAndSync() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (bc) {
+      try {
+        bc.postMessage({
+          type: 'SYNC',
+          payload: Object.assign({}, state, { updatedAt: Date.now() })
+        });
+      } catch (e) {}
+    }
+  }
+  function loginAdmin() {
+    const email = document.getElementById('loginEmail').value.trim();
+    const pass = document.getElementById('loginPass').value.trim();
+    if (email === state.adminEmail && pass === state.adminPass) {
+      sessionStorage.setItem('nexapay_admin_auth', '1');
+      render();
+    } else toast('ভুল ইমেইল বা পাসওয়ার্ড');
+  }
+  function logoutAdmin() { sessionStorage.removeItem('nexapay_admin_auth'); render(); }
+  function compressFile(file, maxSize, cb) {
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * s));
+        c.height = Math.max(1, Math.round(img.height * s));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        cb(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = r.result;
+    };
+    r.readAsDataURL(file);
+  }
+  function uploadLogo(e, target) {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    compressFile(f, 220, (url) => {
+      if (target === 'site') state.siteLogo = url;
+      if (target === 'promo0') state.promos[0].logo = url;
+      if (target === 'promo1') state.promos[1].logo = url;
+      saveAndSync(); toast('Logo updated & synced');
     });
-  </script>
+  }
+  function saveSettings() {
+    state.siteName = document.getElementById('siteName').value.trim() || 'NexaPay';
+    state.adminEmail = document.getElementById('adminEmail').value.trim() || state.adminEmail;
+    state.adminPass = document.getElementById('adminPass').value.trim() || state.adminPass;
+    state.minDeposit = Number(document.getElementById('minDeposit').value) || 2000;
+    state.bkashNo = document.getElementById('bkashNo').value.trim() || '01700000000';
+    state.nagadNo = document.getElementById('nagadNo').value.trim() || '01800000000';
+    state.promos[0].title = document.getElementById('promo0Title').value.trim() || 'Promo 1';
+    state.promos[0].url = document.getElementById('promo0Url').value.trim() || 'https://example.com';
+    state.promos[1].title = document.getElementById('promo1Title').value.trim() || 'Promo 2';
+    state.promos[1].url = document.getElementById('promo1Url').value.trim() || 'https://example.com';
+    state.instructionBn = document.getElementById('instructionBn').value.trim() || defaultState.instructionBn;
+    saveAndSync(); toast('Saved & synced');
+  }
+  function approveDep(id) {
+    const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
+    d.status = 'approved';
+    const u = state.users.find(x => x.id === d.userId);
+    if (u) u.balance = Number(u.balance || 0) + Number(d.amount || 0);
+    saveAndSync(); render(); toast('Deposit approved');
+  }
+  function adjustUser(id, field, delta) {
+    const u = state.users.find(x => x.id === id); if (!u) return;
+    u[field] = Math.max(0, Number(u[field] || 0) + delta);
+    saveAndSync(); render(); toast('Updated');
+  }
+  function approveKyc(id) {
+    const u = state.users.find(x => x.id === id); if (!u) return;
+    u.kyc = 'approved'; saveAndSync(); render(); toast('KYC approved');
+  }
+  function deleteUser(id) {
+    state.users = state.users.filter(x => x.id !== id);
+    state.deposits = state.deposits.filter(d => d.userId !== id);
+    if (state.currentUserId === id) state.currentUserId = null;
+    saveAndSync(); render(); toast('User deleted');
+  }
+  function render() {
+    const authed = sessionStorage.getItem('nexapay_admin_auth') === '1';
+    document.getElementById('loginBox').classList.toggle('hidden', authed);
+    document.getElementById('panelBox').classList.toggle('hidden', !authed);
+    if (!authed) return;
+    document.getElementById('siteName').value = state.siteName;
+    document.getElementById('adminEmail').value = state.adminEmail;
+    document.getElementById('adminPass').value = state.adminPass;
+    document.getElementById('minDeposit').value = state.minDeposit;
+    document.getElementById('bkashNo').value = state.bkashNo;
+    document.getElementById('nagadNo').value = state.nagadNo;
+    document.getElementById('promo0Title').value = state.promos[0].title;
+    document.getElementById('promo0Url').value = state.promos[0].url;
+    document.getElementById('promo1Title').value = state.promos[1].title;
+    document.getElementById('promo1Url').value = state.promos[1].url;
+    document.getElementById('instructionBn').value = state.instructionBn;
+
+    document.getElementById('depBody').innerHTML = state.deposits.length ? state.deposits.map(d => `<tr><td>${d.userContact}</td><td>${d.method}</td><td>৳${d.amount}</td><td>${d.trxId}</td><td>${d.status}</td><td>${d.status === 'pending' ? `<button class="btn btn-ok" onclick="approveDep('${d.id}')">Approve</button>` : 'Approved'}</td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No deposits</td></tr>';
+    document.getElementById('userBody').innerHTML = state.users.length ? state.users.map(u => `<tr><td>${u.name}</td><td>${u.contact}</td><td>৳${u.balance}</td><td>৳${u.commission || 0}</td><td>${u.kyc}</td><td class="row-actions"><button class="btn btn-ok" onclick="adjustUser('${u.id}','balance',500)">+500</button><button class="btn btn-ok" onclick="adjustUser('${u.id}','commission',200)">+C200</button>${u.kyc !== 'approved' ? `<button class="btn btn-ok" onclick="approveKyc('${u.id}')">KYC</button>` : ''}<button class="btn btn-del" onclick="deleteUser('${u.id}')">Delete</button></td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No users</td></tr>';
+  }
+  render();
+</script>
 </body>
 </html>
