@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+=<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -136,6 +136,8 @@
     </div>
   </div>
 </div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   const STORAGE_KEY = 'nexapay_live_state_v4';
@@ -201,17 +203,29 @@
     } catch (e) { return Object.assign({}, defaultState); }
   }
   let state = loadState();
-  function saveAndSync() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  async function saveAndSync() {
     const payload = Object.assign({}, state, { updatedAt: Date.now() });
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {
+      toast('Local storage limit reached (logo too large)');
+    }
     if (bc) {
       try { bc.postMessage({ type: 'SYNC', payload }); } catch (e) {}
     }
     if (sbClient) {
-      sbClient.from('portal_state').upsert({ id: 'live', payload, updated_at: payload.updatedAt }).then(({ error }) => {
-        if (error) toast('Supabase Save Error: ' + error.message);
-      });
+      const { error } = await sbClient
+        .from('portal_state')
+        .upsert({ id: 'live', payload, updated_at: payload.updatedAt }, { onConflict: 'id' });
+      if (error) {
+        toast('Supabase Save Error: ' + error.message);
+        return false;
+      }
+      toast('Saved & synced to Supabase live!');
+      return true;
     }
+    toast('Saved locally (Supabase not connected)');
+    return true;
   }
   function loginAdmin() {
     const email = document.getElementById('loginEmail').value.trim();
@@ -240,14 +254,15 @@
   }
   function uploadLogo(e, target) {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    compressFile(f, 220, (url) => {
+    compressFile(f, 180, async (url) => {
       if (target === 'site') state.siteLogo = url;
       if (target === 'promo0') state.promos[0].logo = url;
       if (target === 'promo1') state.promos[1].logo = url;
-      saveAndSync(); toast('Logo updated & synced');
+      await saveAndSync();
+      render();
     });
   }
-  function saveSettings() {
+  async function saveSettings() {
     state.siteName = document.getElementById('siteName').value.trim() || 'NexaPay';
     state.adminEmail = document.getElementById('adminEmail').value.trim() || state.adminEmail;
     state.adminPass = document.getElementById('adminPass').value.trim() || state.adminPass;
@@ -264,9 +279,10 @@
     const sbKey = document.getElementById('sbKey').value.trim();
     if (sbUrl && sbKey) {
       localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url: sbUrl, key: sbKey }));
-      initSupabaseRealtime();
+      await initSupabaseRealtime();
     }
-    saveAndSync(); toast('Saved & broadcasted');
+    await saveAndSync();
+    render();
   }
   function approveDep(id) {
     const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
@@ -303,6 +319,9 @@
     document.getElementById('nagadNo').value = state.nagadNo;
     document.getElementById('promo0Title').value = state.promos[0].title;
     document.getElementById('promo0Url').value = state.promos[0].url;
+    document.getElementById('promo1Title').value = state.promos[1].title;
+    document.getElementById('promo1Url').value = state.promos[1].url;
+    document.getElementById('instructionBn').value = state.instructionBn;
     const cfg = getSbConfig() || {};
     document.getElementById('sbUrl').value = cfg.url || '';
     document.getElementById('sbKey').value = cfg.key || '';
