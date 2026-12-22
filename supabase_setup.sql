@@ -1,5 +1,5 @@
--- NexaPay Supabase Setup SQL (portal_state live sync)
--- 1. portal_state টেবিল তৈরি (যদি না থাকে)
+-- NexaPay Supabase Setup SQL (portal_state live sync + full permissions)
+-- 1. portal_state টেবিল তৈরি
 create table if not exists public.portal_state (
   id text primary key,
   payload jsonb not null default '{}'::jsonb,
@@ -14,11 +14,11 @@ on conflict (id) do nothing;
 -- 3. RLS চালু করা
 alter table public.portal_state enable row level security;
 
--- 4. Schema ও Table-এ স্পষ্ট পারমিশন (GRANT) নিশ্চিত করা
+-- 4. Schema, Table ও Sequence-এ স্পষ্ট GRANT
 grant usage on schema public to anon, authenticated;
-grant select, insert, update on table public.portal_state to anon, authenticated;
+grant select, insert, update, delete on table public.portal_state to anon, authenticated;
 
--- 5. anon/authenticated ক্লায়েন্টের জন্য SELECT / INSERT / UPDATE পলিসি
+-- 5. anon ও authenticated রোলের জন্য সম্পূর্ণ পলিসি
 drop policy if exists "portal_state_select_all" on public.portal_state;
 create policy "portal_state_select_all"
   on public.portal_state
@@ -41,7 +41,7 @@ create policy "portal_state_update_all"
   using (true)
   with check (true);
 
--- 6. Realtime Publication-এ টেবিল যুক্ত করা
+-- 6. Realtime Publication-এ portal_state যুক্ত করা
 do $$
 begin
   if not exists (
@@ -54,3 +54,6 @@ begin
     alter publication supabase_realtime add table public.portal_state;
   end if;
 end $$;
+
+-- 7. Realtime-এ পুরোনো ও নতুন রো দুটোই পাঠানোর জন্য REPLICA IDENTITY FULL
+alter table public.portal_state replica identity full;
