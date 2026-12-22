@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nexa Pay — Admin Panel</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f4f6f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .card { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); width: 100%; max-width: 420px; }
+    h1 { margin-top: 0; font-size: 1.4rem; color: #111827; }
+    label { display: block; margin-top: 1rem; font-size: 0.9rem; color: #374151; }
+    input, select { width: 100%; padding: 0.6rem; margin-top: 0.3rem; border: 1px solid #d1d5db; border-radius: 8px; box-sizing: border-box; font-size: 1rem; }
+    button { margin-top: 1.5rem; width: 100%; padding: 0.75rem; border: none; border-radius: 8px; background: #2563eb; color: #fff; font-size: 1rem; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    .msg { margin-top: 1rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Nexa Pay — Admin Panel</h1>
+    <form id="admin-form">
+      <label for="user-email">ইউজারের ইমেইল</label>
+      <input type="email" id="user-email" value="user@example.com" required />
+
+      <label for="balance">নতুন ব্যালেন্স</label>
+      <input type="number" id="balance" step="any" required />
+
+      <label for="status">স্ট্যাটাস</label>
+      <select id="status">
+        <option value="active">active</option>
+        <option value="pending">pending</option>
+        <option value="suspended">suspended</option>
+      </select>
+
+      <button type="submit">পরিবর্তন সেভ করুন</button>
+    </form>
+    <p class="msg" id="msg"></p>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+    import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const form = document.getElementById('admin-form');
+    const msgEl = document.getElementById('msg');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      msgEl.textContent = 'আপডেট হচ্ছে...';
+
+      const targetUserEmail = document.getElementById('user-email').value.trim();
+      const newBalance = Number(document.getElementById('balance').value);
+      const newStatus = document.getElementById('status').value;
+
+      const { error } = await supabase
+        .from('user_accounts')
+        .update({
+          balance: newBalance,
+          status: newStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_email', targetUserEmail);
+
+      if (error) {
+        msgEl.textContent = 'আপডেট ব্যর্থ হয়েছে: ' + error.message;
+        msgEl.style.color = '#b91c1c';
+      } else {
+        msgEl.textContent = 'সফলভাবে আপডেট হয়েছে! ইউজার অ্যাকাউন্টে সাথে সাথেই দেখাবে।';
+        msgEl.style.color = '#166534';
+      }
+    });
+  </script>
+</body>
+</html>
