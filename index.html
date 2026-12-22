@@ -12,7 +12,10 @@
     .label { color: #6b7280; }
     .value { font-weight: 600; color: #111827; }
     .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; background: #dcfce7; color: #166534; }
-    .muted { font-size: 0.8rem; color: #6b7280; margin-top: 1rem; }
+    .badge.pending { background: #fef3c7; color: #92400e; }
+    .badge.suspended { background: #fee2e2; color: #991b1b; }
+    .muted { font-size: 0.8rem; color: #6b7280; margin-top: 1rem; word-break: break-word; }
+    .error { color: #b91c1c; }
   </style>
 </head>
 <body>
@@ -37,58 +40,77 @@
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
     import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    const currentEmail = 'user@example.com';
-
     const emailEl = document.getElementById('email');
     const balanceEl = document.getElementById('balance');
     const statusEl = document.getElementById('status');
     const liveEl = document.getElementById('live-status');
 
+    const currentEmail = 'user@example.com';
+
+    function setError(message) {
+      liveEl.textContent = message;
+      liveEl.classList.add('error');
+    }
+
     function renderAccount(row) {
       emailEl.textContent = row.user_email;
       balanceEl.textContent = `৳ ${Number(row.balance).toLocaleString('en-US')}`;
       statusEl.textContent = row.status;
+      statusEl.className = 'badge';
+      if (row.status === 'pending') statusEl.classList.add('pending');
+      if (row.status === 'suspended') statusEl.classList.add('suspended');
+      liveEl.classList.remove('error');
     }
 
-    async function loadAccount() {
-      const { data, error } = await supabase
-        .from('user_accounts')
-        .select('*')
-        .eq('user_email', currentEmail)
-        .single();
+    if (!SUPABASE_URL || SUPABASE_URL.includes('YOUR_') || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.includes('YOUR_')) {
+      setError('config.js-এ সঠিক SUPABASE_URL ও SUPABASE_ANON_KEY বসানো নেই।');
+    } else {
+      const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-      if (error) {
-        liveEl.textContent = 'ডেটা লোড করতে সমস্যা হয়েছে। config.js চেক করুন।';
-        return;
+      async function loadAccount() {
+        const { data, error } = await supabase
+          .from('user_accounts')
+          .select('*')
+          .eq('user_email', currentEmail)
+          .maybeSingle();
+
+        if (error) {
+          console.error('Supabase load error:', error);
+          setError(`লোড এরর: ${error.message} (code: ${error.code || 'N/A'})`);
+          return;
+        }
+        if (!data) {
+          setError(`user_accounts টেবিলে ${currentEmail} রো পাওয়া যায়নি।`);
+          return;
+        }
+        renderAccount(data);
       }
-      if (data) renderAccount(data);
-    }
 
-    loadAccount();
+      loadAccount();
 
-    supabase
-      .channel('user-account-live')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'user_accounts',
-          filter: `user_email=eq.${currentEmail}`,
-        },
-        (payload) => {
-          if (payload.new) {
-            renderAccount(payload.new);
-            liveEl.textContent = 'অ্যাডমিন প্যানেল থেকে এইমাত্র আপডেট হয়েছে।';
+      supabase
+        .channel('user-account-live')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'user_accounts',
+            filter: `user_email=eq.${currentEmail}`,
+          },
+          (payload) => {
+            if (payload.new) {
+              renderAccount(payload.new);
+              liveEl.textContent = 'অ্যাডমিন প্যানেল থেকে এইমাত্র আপডেট হয়েছে।';
+            }
           }
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          liveEl.textContent = 'রিয়েলটাইম কানেক্টেড (লাইভ আপডেট চালু)';
-        }
-      });
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED' && !liveEl.classList.contains('error')) {
+            liveEl.textContent = 'রিয়েলটাইম কানেক্টেড (লাইভ আপডেট চালু)';
+          }
+        });
+    }
   </script>
 </body>
 </html>
