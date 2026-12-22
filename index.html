@@ -546,6 +546,10 @@
         <div class="field"><label>Promo 2 Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="handleDeviceLogo(event,'promo1')" /></div>
       </div>
       <div class="field"><label class="bn-font">বাংলা নির্দেশনা</label><textarea id="admInstructionBn" class="textarea bn-font" rows="2"></textarea></div>
+      <div class="field">
+        <label>Firebase Config JSON (For Cross-Device Live Sync across all phones/browsers)</label>
+        <textarea id="admFirebaseConfig" class="textarea" rows="3" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+      </div>
       <button class="btn-primary ripple-btn" onclick="saveAdminSettings()">Save &amp; Sync Settings</button>
     </div>
 
@@ -678,10 +682,21 @@
     }
   } catch (e) {}
 
+  function getFirebaseConfig() {
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      try { return JSON.parse(__firebase_config); } catch (e) {}
+    }
+    try {
+      const raw = localStorage.getItem('nexapay_firebase_cfg_v4');
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return null;
+  }
+
   async function initCloudSync() {
     try {
-      if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
-      const firebaseConfig = JSON.parse(__firebase_config);
+      const firebaseConfig = getFirebaseConfig();
+      if (!firebaseConfig || !firebaseConfig.projectId) return;
       const appId = typeof __app_id !== 'undefined' ? __app_id : 'nexapay-portal';
       const app = initializeApp(firebaseConfig);
       const auth = getAuth(app);
@@ -699,6 +714,7 @@
         if (!data || (data.updatedAt && state._lastCloudTs === data.updatedAt)) return;
         state._lastCloudTs = data.updatedAt || Date.now();
         applyRemotePayload(data);
+        toast('লাইভ ক্লাউড আপডেট এসেছে!');
       }, () => {});
     } catch (e) {}
   }
@@ -796,49 +812,94 @@
     document.getElementById('admPromo1Title').value = state.promos[1].title || '';
     document.getElementById('admPromo1Url').value = state.promos[1].url || '';
     document.getElementById('admInstructionBn').value = state.instructionBn;
+    try {
+      const savedCfg = localStorage.getItem('nexapay_firebase_cfg_v4') || '';
+      document.getElementById('admFirebaseConfig').value = savedCfg;
+    } catch (e) {}
     document.getElementById('admDepositsBody').innerHTML = state.deposits.length ? state.deposits.map(d => `<tr><td>${d.userContact}</td><td>${d.method}</td><td>৳${Number(d.amount).toLocaleString()}</td><td>${d.trxId}</td><td>${d.status}</td><td>${d.status === 'pending' ? `<button class="btn-success ripple-btn" onclick="approveDeposit('${d.id}')">Approve</button>` : 'Approved'}</td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No pending deposits.</td></tr>';
     document.getElementById('admUsersBody').innerHTML = state.users.length ? state.users.map(u => `<tr><td>${u.name}</td><td>${u.contact}</td><td>৳${Number(u.balance).toLocaleString()}</td><td>৳${Number(u.commission || 0).toLocaleString()}</td><td>${u.kyc} ${u.kyc !== 'approved' ? `<button class="pill-btn ripple-btn" onclick="approveUserKyc('${u.id}')">Approve</button>` : ''}</td><td style="display:flex;gap:4px;flex-wrap:wrap;"><button class="btn-success ripple-btn" onclick="adjustUserWallet('${u.id}','balance',500)">+500</button><button class="btn-danger ripple-btn" onclick="adjustUserWallet('${u.id}','balance',-500)">-500</button><button class="btn-success ripple-btn" onclick="adjustUserWallet('${u.id}','commission',200)">+C200</button><button class="btn-danger ripple-btn" onclick="adjustUserWallet('${u.id}','commission',-200)">-C200</button><button class="btn-danger ripple-btn" onclick="deleteUserAccount('${u.id}')">Delete</button></td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No users registered yet.</td></tr>';
   }
   function renderAll() {
-    applyLanguage();
-    renderBrandAndPromos();
-    const isAdminRoute = window.location.hash === '#admin' || new URLSearchParams(window.location.search).get('admin') === 'true' || Boolean(state.adminView);
-    ['authView', 'adminAuthView', 'userPortal', 'adminPortal', 'bottomNav', 'threeDotBtn'].forEach(id => document.getElementById(id).classList.add('hidden'));
-    if (state.isAdmin) { document.getElementById('adminPortal').classList.remove('hidden'); renderAdmin(); return; }
-    if (isAdminRoute) { document.getElementById('adminAuthView').classList.remove('hidden'); return; }
-    const user = getCurrentUser();
-    if (!user) { state.currentUserId = null; saveSession(null); document.getElementById('authView').classList.remove('hidden'); switchAuthTab(authMode); renderTickerTrack(); return; }
+    try {
+      applyLanguage();
+      renderBrandAndPromos();
+      const isAdminRoute = window.location.hash === '#admin' || new URLSearchParams(window.location.search).get('admin') === 'true' || Boolean(state.adminView);
 
-    document.getElementById('userPortal').classList.remove('hidden');
-    document.getElementById('bottomNav').classList.remove('hidden');
-    document.getElementById('threeDotBtn').classList.remove('hidden');
-    document.getElementById('mainBalanceText').textContent = '৳' + Number(user.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
-    document.getElementById('gwCommissionWalletVal').textContent = '৳' + Number(user.commission || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
-    document.getElementById('gatewayCommText').textContent = '৳' + Number(user.commission || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
-    document.getElementById('activeGatewayCount').textContent = (user.gateways || []).length;
-    document.getElementById('minDepBadge').textContent = 'Min Deposit: ৳' + Number(state.minDeposit || 2000).toLocaleString('en-US');
-    document.getElementById('kycStatusBadge').textContent = 'KYC: ' + (user.kyc || 'pending');
-    document.getElementById('kycStateLabel').textContent = 'Status: ' + (user.kyc || 'pending');
+      document.getElementById('authView').classList.add('hidden');
+      document.getElementById('adminAuthView').classList.add('hidden');
+      document.getElementById('userPortal').classList.add('hidden');
+      document.getElementById('adminPortal').classList.add('hidden');
+      document.getElementById('bottomNav').classList.add('hidden');
+      document.getElementById('threeDotBtn').classList.add('hidden');
 
-    const pendingDeps = state.deposits.filter(d => d.userId === user.id && d.status === 'pending');
-    const pendingCard = document.getElementById('pendingDepositCard');
-    if (pendingDeps.length) {
-      const totalPending = pendingDeps.reduce((s, d) => s + Number(d.amount || 0), 0);
-      document.getElementById('pendingDepositDetail').textContent = `${pendingDeps.length}টি ডিপোজিট ভেরিফিকেশনের অপেক্ষায় (মোট ৳${totalPending.toLocaleString()})`;
-      pendingCard.classList.remove('hidden');
-    } else pendingCard.classList.add('hidden');
+      if (state.isAdmin) {
+        document.getElementById('adminPortal').classList.remove('hidden');
+        renderAdmin();
+        return;
+      }
 
-    document.getElementById('depBkashNum').textContent = state.bkashNo;
-    document.getElementById('depNagadNum').textContent = state.nagadNo;
-    document.getElementById('bkashPersonalInstructionText').textContent = state.instructionBn;
-    const isLocked = Number(user.balance || 0) < Number(state.minDeposit || 2000);
-    document.getElementById('gatewayLockNotice').classList.toggle('hidden', !isLocked);
-    ['gwType', 'gwNumber', 'gwAddBtn'].forEach(id => { document.getElementById(id).disabled = isLocked; });
-    document.getElementById('gatewayList').innerHTML = (user.gateways || []).length ? user.gateways.map(g => `<div class="feed-item"><span><strong>${g.type}</strong> — ${g.num}</span><span class="badge-dep">Active</span></div>`).join('') : '<p style="font-size:12px;color:var(--muted);">No gateways added yet.</p>';
-    document.getElementById('profName').value = user.name || '';
-    document.getElementById('profContact').value = user.contact || '';
-    renderTickerTrack();
-    switchUserTab(state.activeTab || 'dashboard', true);
+      if (isAdminRoute) {
+        document.getElementById('adminAuthView').classList.remove('hidden');
+        return;
+      }
+
+      const user = getCurrentUser();
+      if (!user) {
+        state.currentUserId = null;
+        saveSession(null);
+        document.getElementById('authView').classList.remove('hidden');
+        renderTickerTrack();
+        return;
+      }
+
+      document.getElementById('userPortal').classList.remove('hidden');
+      document.getElementById('bottomNav').classList.remove('hidden');
+      document.getElementById('threeDotBtn').classList.remove('hidden');
+
+      document.getElementById('mainBalanceText').textContent = '৳' + Number(user.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+      document.getElementById('gwCommissionWalletVal').textContent = '৳' + Number(user.commission || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+      document.getElementById('gatewayCommText').textContent = '৳' + Number(user.commission || 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+      document.getElementById('activeGatewayCount').textContent = (user.gateways || []).length;
+      document.getElementById('minDepBadge').textContent = 'Min Deposit: ৳' + Number(state.minDeposit || 2000).toLocaleString('en-US');
+      document.getElementById('kycStatusBadge').textContent = 'KYC: ' + (user.kyc || 'pending');
+      document.getElementById('kycStateLabel').textContent = 'Status: ' + (user.kyc || 'pending');
+
+      const pendingDeps = (state.deposits || []).filter(d => d.userId === user.id && d.status === 'pending');
+      const pendingCard = document.getElementById('pendingDepositCard');
+      const pendingDetail = document.getElementById('pendingDepositDetail');
+      if (pendingCard && pendingDetail) {
+        if (pendingDeps.length > 0) {
+          const totalPending = pendingDeps.reduce((sum, d) => sum + Number(d.amount || 0), 0);
+          pendingDetail.textContent = `${pendingDeps.length}টি ডিপোজিট অপেক্ষমান (মোট ৳${totalPending.toLocaleString('en-US')})`;
+          pendingCard.classList.remove('hidden');
+        } else {
+          pendingCard.classList.add('hidden');
+        }
+      }
+
+      document.getElementById('depBkashNum').textContent = state.bkashNo;
+      document.getElementById('depNagadNum').textContent = state.nagadNo;
+      document.getElementById('bkashPersonalInstructionText').textContent = state.instructionBn;
+
+      const minDep = Number(state.minDeposit || 2000);
+      const isLocked = Number(user.balance || 0) < minDep;
+      document.getElementById('gatewayLockNotice').classList.toggle('hidden', !isLocked);
+      document.getElementById('gwType').disabled = isLocked;
+      document.getElementById('gwNumber').disabled = isLocked;
+      document.getElementById('gwAddBtn').disabled = isLocked;
+
+      document.getElementById('gatewayList').innerHTML = (user.gateways || []).length
+        ? user.gateways.map(g => `<div class="feed-item"><span><strong>${g.type}</strong> — ${g.num}</span><span class="badge-dep">Active</span></div>`).join('')
+        : '<p style="font-size:12px;color:var(--muted);">No gateways added yet.</p>';
+
+      document.getElementById('profName').value = user.name || '';
+      document.getElementById('profContact').value = user.contact || '';
+
+      renderTickerTrack();
+      switchUserTab(state.activeTab || 'dashboard', true);
+    } catch (e) {
+      document.getElementById('authView').classList.remove('hidden');
+    }
   }
 
   function switchAuthTab(mode) {
@@ -913,39 +974,81 @@
   }
   function addGatewayNumber() {
     const u = getCurrentUser(); if (!u) return;
-    if (Number(u.balance || 0) < Number(state.minDeposit || 2000)) return toast('৳২,০০০ ডিপোজিট না করা পর্যন্ত নাম্বার অ্যাড করা যাবে না।');
+    const minDep = Number(state.minDeposit || 2000);
+    if (Number(u.balance || 0) < minDep) return toast('দুই হাজার (৳২,০০০) টাকা ডিপোজিট না করা পর্যন্ত নাম্বার অ্যাড করা যাবে না।');
     const type = document.getElementById('gwType').value, num = document.getElementById('gwNumber').value.trim();
     if (!num) return toast('গেটওয়ে নাম্বার দিন');
-    u.gateways.push({ type, num }); document.getElementById('gwNumber').value = '';
+    u.gateways = Array.isArray(u.gateways) ? u.gateways : [];
+    u.gateways.push({ type, num });
+    document.getElementById('gwNumber').value = '';
     saveState(); broadcastState(); toast('গেটওয়ে নাম্বার যুক্ত হয়েছে!'); renderAll();
   }
-  function handleKycFile(e, slot) { const f = e.target.files && e.target.files[0]; if (!f) return; const img = document.getElementById('kycPreview' + slot.charAt(0).toUpperCase() + slot.slice(1)); if (img) { img.src = URL.createObjectURL(f); img.classList.remove('hidden'); } }
-  function submitKyc() { const u = getCurrentUser(); if (!u) return; u.kyc = 'submitted'; saveState(); broadcastState(); toast('KYC সাবমিট হয়েছে!'); renderAll(); }
-  function saveProfile() { const u = getCurrentUser(); if (!u) return; u.name = document.getElementById('profName').value.trim() || u.name; saveState(); broadcastState(); toast('প্রোফাইল সেভ হয়েছে!'); renderAll(); }
+  function handleKycFile(e, slot) {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    compressImageFile(file, 360, (dataUrl) => {
+      const id = 'kycPreview' + slot.charAt(0).toUpperCase() + slot.slice(1);
+      const img = document.getElementById(id);
+      if (img) { img.src = dataUrl; img.classList.remove('hidden'); }
+    });
+  }
+  function submitKyc() {
+    const u = getCurrentUser(); if (!u) return;
+    u.kyc = 'submitted'; saveState(); broadcastState(); toast('KYC সাবমিট হয়েছে!'); renderAll();
+  }
+  function saveProfile() {
+    const u = getCurrentUser(); if (!u) return;
+    u.name = document.getElementById('profName').value.trim() || u.name;
+    saveState(); broadcastState(); toast('প্রোফাইল সেভ হয়েছে!'); renderAll();
+  }
   function approveDeposit(id) {
     const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
-    const u = state.users.find(x => x.id === d.userId); d.status = 'approved';
+    const u = state.users.find(x => x.id === d.userId);
+    d.status = 'approved';
     if (u) u.balance = Number(u.balance || 0) + Number(d.amount || 0);
-    saveState(); broadcastState(); toast('Deposit Approved & Credited!'); renderAdmin();
+    saveState(); broadcastState(); toast('Deposit Approved!'); renderAdmin();
   }
-  function adjustUserWallet(id, field, delta) { const u = state.users.find(x => x.id === id); if (!u) return; u[field] = Math.max(0, Number(u[field] || 0) + delta); saveState(); broadcastState(); toast('Updated!'); renderAdmin(); }
-  function approveUserKyc(id) { const u = state.users.find(x => x.id === id); if (!u) return; u.kyc = 'approved'; saveState(); broadcastState(); toast('KYC Approved!'); renderAdmin(); }
+  function adjustUserWallet(id, field, delta) {
+    const u = state.users.find(x => x.id === id); if (!u) return;
+    u[field] = Math.max(0, Number(u[field] || 0) + delta);
+    saveState(); broadcastState(); toast('Updated!'); renderAdmin();
+  }
+  function approveUserKyc(id) {
+    const u = state.users.find(x => x.id === id); if (!u) return;
+    u.kyc = 'approved'; saveState(); broadcastState(); toast('KYC Approved!'); renderAdmin();
+  }
   function deleteUserAccount(id) {
     const idx = state.users.findIndex(x => x.id === id); if (idx === -1) return;
-    state.users.splice(idx, 1); state.deposits = state.deposits.filter(d => d.userId !== id);
+    state.users.splice(idx, 1);
+    state.deposits = state.deposits.filter(d => d.userId !== id);
     if (state.currentUserId === id) { state.currentUserId = null; saveSession(null); }
     saveState(); broadcastState(); toast('ইউজার অ্যাকাউন্ট ডিলিট করা হয়েছে!'); renderAdmin();
   }
-  function handleDeviceLogo(e, target) {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
+  function compressImageFile(file, maxSize, cb) {
     const reader = new FileReader();
     reader.onload = () => {
-      if (target === 'site') state.siteLogo = reader.result;
-      if (target === 'promo0') state.promos[0].logo = reader.result;
-      if (target === 'promo1') state.promos[1].logo = reader.result;
-      saveState(); broadcastState(); renderBrandAndPromos(); toast('Logo uploaded from device!');
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        cb(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
     };
-    reader.readAsDataURL(f);
+    reader.readAsDataURL(file);
+  }
+
+  function handleDeviceLogo(e, target) {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    compressImageFile(f, 220, (dataUrl) => {
+      if (target === 'site') state.siteLogo = dataUrl;
+      if (target === 'promo0') state.promos[0].logo = dataUrl;
+      if (target === 'promo1') state.promos[1].logo = dataUrl;
+      saveState(); broadcastState(); renderBrandAndPromos(); toast('Logo compressed & synced!');
+    });
   }
   function saveAdminSettings() {
     state.siteName = document.getElementById('admSiteName').value.trim() || 'NexaPay';
@@ -959,6 +1062,16 @@
     state.promos[1].title = document.getElementById('admPromo1Title').value.trim() || 'Promo 2';
     state.promos[1].url = document.getElementById('admPromo1Url').value.trim() || 'https://example.com';
     state.instructionBn = document.getElementById('admInstructionBn').value.trim() || defaultState.instructionBn;
+    const cfgRaw = document.getElementById('admFirebaseConfig').value.trim();
+    if (cfgRaw) {
+      try {
+        JSON.parse(cfgRaw);
+        localStorage.setItem('nexapay_firebase_cfg_v4', cfgRaw);
+        initCloudSync();
+      } catch (e) {
+        toast('Firebase JSON সঠিক নয়');
+      }
+    }
     saveState(); broadcastState(); renderBrandAndPromos(); toast('Settings Saved & Synced!');
   }
   function openPromoLink(i) { const url = state.promos[i] && state.promos[i].url; if (url) window.open(url, '_blank'); }
