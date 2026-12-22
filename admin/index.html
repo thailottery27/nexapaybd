@@ -1,4 +1,4 @@
-=<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -153,6 +153,8 @@
   try { if ('BroadcastChannel' in window) bc = new BroadcastChannel('nexapay_sync_v4'); } catch (e) {}
   let sbClient = null;
   let sbChannel = null;
+  let lastSavedAt = 0;
+  let saveInFlight = false;
 
   function getSbConfig() {
     if (window.NEXAPAY_CONFIG && window.NEXAPAY_CONFIG.supabaseUrl && window.NEXAPAY_CONFIG.supabaseAnonKey) {
@@ -166,19 +168,32 @@
     if (!cfg || !cfg.url || !cfg.key || !window.supabase) return;
     try {
       sbClient = window.supabase.createClient(cfg.url, cfg.key);
-      const { data } = await sbClient.from('portal_state').select('payload').eq('id', 'live').maybeSingle();
-      if (data && data.payload) {
-        state = Object.assign({}, defaultState, data.payload);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        render();
+      const { data } = await sbClient.from('portal_state').select('payload, updated_at').eq('id', 'live').maybeSingle();
+      if (data && data.payload && Object.keys(data.payload).length > 0) {
+        const remoteTs = Number(data.updated_at || data.payload.updatedAt || 0);
+        if (remoteTs >= lastSavedAt) {
+          state = Object.assign({}, defaultState, data.payload, {
+            bkashNo: data.payload.bkashNo || state.bkashNo,
+            nagadNo: data.payload.nagadNo || state.nagadNo
+          });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          render();
+        }
       }
       if (sbChannel) sbClient.removeChannel(sbChannel);
       sbChannel = sbClient
         .channel('nexapay-portal-live')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_state', filter: 'id=eq.live' }, (payload) => {
-          const next = payload && payload.new && payload.new.payload;
-          if (!next) return;
-          state = Object.assign({}, defaultState, next);
+          if (saveInFlight) return;
+          const row = payload && payload.new;
+          const next = row && row.payload;
+          if (!next || Object.keys(next).length === 0) return;
+          const remoteTs = Number(row.updated_at || next.updatedAt || 0);
+          if (remoteTs < lastSavedAt) return;
+          state = Object.assign({}, defaultState, next, {
+            bkashNo: next.bkashNo || state.bkashNo,
+            nagadNo: next.nagadNo || state.nagadNo
+          });
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           render();
           toast('Live synced from Supabase');
@@ -204,7 +219,10 @@
   }
   let state = loadState();
   async function saveAndSync() {
-    const payload = Object.assign({}, state, { updatedAt: Date.now() });
+    saveInFlight = true;
+    const nowTs = Date.now();
+    lastSavedAt = nowTs;
+    const payload = Object.assign({}, state, { updatedAt: nowTs });
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
@@ -216,7 +234,8 @@
     if (sbClient) {
       const { error } = await sbClient
         .from('portal_state')
-        .upsert({ id: 'live', payload, updated_at: payload.updatedAt }, { onConflict: 'id' });
+        .upsert({ id: 'live', payload, updated_at: nowTs }, { onConflict: 'id' });
+      saveInFlight = false;
       if (error) {
         toast('Supabase Save Error: ' + error.message);
         return false;
@@ -224,6 +243,7 @@
       toast('Saved & synced to Supabase live!');
       return true;
     }
+    saveInFlight = false;
     toast('Saved locally (Supabase not connected)');
     return true;
   }
@@ -263,12 +283,14 @@
     });
   }
   async function saveSettings() {
+    const nextBkash = document.getElementById('bkashNo').value.trim();
+    const nextNagad = document.getElementById('nagadNo').value.trim();
     state.siteName = document.getElementById('siteName').value.trim() || 'NexaPay';
     state.adminEmail = document.getElementById('adminEmail').value.trim() || state.adminEmail;
     state.adminPass = document.getElementById('adminPass').value.trim() || state.adminPass;
     state.minDeposit = Number(document.getElementById('minDeposit').value) || 2000;
-    state.bkashNo = document.getElementById('bkashNo').value.trim() || '01700000000';
-    state.nagadNo = document.getElementById('nagadNo').value.trim() || '01800000000';
+    if (nextBkash) state.bkashNo = nextBkash;
+    if (nextNagad) state.nagadNo = nextNagad;
     state.promos[0].title = document.getElementById('promo0Title').value.trim() || 'Promo 1';
     state.promos[0].url = document.getElementById('promo0Url').value.trim() || 'https://example.com';
     state.promos[1].title = document.getElementById('promo1Title').value.trim() || 'Promo 2';
@@ -279,10 +301,19 @@
     const sbKey = document.getElementById('sbKey').value.trim();
     if (sbUrl && sbKey) {
       localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url: sbUrl, key: sbKey }));
-      await initSupabaseRealtime();
+      if (!sbClient) {
+        sbClient = window.supabase.createClient(sbUrl, sbKey);
+      }
     }
-    await saveAndSync();
+    const ok = await saveAndSync();
+    if (ok) {
+      render();
+      toast('বিকাশ/নগদ ও সেটিংস লাইভ সিংক হয়েছে!');
+    }
+  }
+    const ok = await saveAndSync();
     render();
+    if (ok) toast('বিকাশ/নগদ ও সেটিংস লাইভ সিংক হয়েছে!');
   }
   function approveDep(id) {
     const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
