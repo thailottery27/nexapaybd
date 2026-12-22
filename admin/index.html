@@ -104,11 +104,11 @@
         <div><label>Promo 1 Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="uploadLogo(event,'promo0')" /></div>
         <div><label>Promo 2 Title</label><input id="promo1Title" class="input" /></div>
         <div><label>Promo 2 URL</label><input id="promo1Url" class="input" /></div>
-        <div><label>Promo 2 Logo (Choose Device)</label><input type="file" accept="image/*" class="input" onchange="uploadLogo(event,'promo1')" /></div>
+        <div><label>Bangla Instruction</label><textarea id="instructionBn" class="textarea" rows="2"></textarea></div>
       </div>
-      <div style="margin-top:12px;">
-        <label>Bangla Instruction</label>
-        <textarea id="instructionBn" class="textarea" rows="2"></textarea>
+      <div class="grid" style="margin-top:12px;">
+        <div><label>Supabase URL</label><input id="sbUrl" class="input" placeholder="https://xxxx.supabase.co" /></div>
+        <div><label>Supabase Anon Key</label><input id="sbKey" class="input" placeholder="eyJ..." /></div>
       </div>
       <div style="margin-top:12px;">
         <button class="btn btn-primary" onclick="saveSettings()">Save &amp; Broadcast</button>
@@ -136,10 +136,10 @@
     </div>
   </div>
 </div>
-<div id="toast" class="toast"></div>
-
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   const STORAGE_KEY = 'nexapay_live_state_v4';
+  const SB_CFG_KEY = 'nexapay_supabase_cfg_v1';
   const defaultState = {
     lang: 'en', siteName: 'NexaPay', adminEmail: 'admin@nexapay.com', adminPass: 'admin123', siteLogo: '',
     minDeposit: 2000, bkashNo: '01700000000', nagadNo: '01800000000',
@@ -149,6 +149,41 @@
   };
   let bc = null;
   try { if ('BroadcastChannel' in window) bc = new BroadcastChannel('nexapay_sync_v4'); } catch (e) {}
+  let sbClient = null;
+  let sbChannel = null;
+
+  function getSbConfig() {
+    if (window.NEXAPAY_CONFIG && window.NEXAPAY_CONFIG.supabaseUrl && window.NEXAPAY_CONFIG.supabaseAnonKey) {
+      return { url: window.NEXAPAY_CONFIG.supabaseUrl, key: window.NEXAPAY_CONFIG.supabaseAnonKey };
+    }
+    try { return JSON.parse(localStorage.getItem(SB_CFG_KEY) || 'null'); } catch (e) { return null; }
+  }
+
+  async function initSupabaseRealtime() {
+    const cfg = getSbConfig();
+    if (!cfg || !cfg.url || !cfg.key || !window.supabase) return;
+    try {
+      sbClient = window.supabase.createClient(cfg.url, cfg.key);
+      const { data } = await sbClient.from('portal_state').select('payload').eq('id', 'live').maybeSingle();
+      if (data && data.payload) {
+        state = Object.assign({}, defaultState, data.payload);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        render();
+      }
+      if (sbChannel) sbClient.removeChannel(sbChannel);
+      sbChannel = sbClient
+        .channel('nexapay-portal-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_state', filter: 'id=eq.live' }, (payload) => {
+          const next = payload && payload.new && payload.new.payload;
+          if (!next) return;
+          state = Object.assign({}, defaultState, next);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          render();
+          toast('Live synced from Supabase');
+        })
+        .subscribe();
+    } catch (e) {}
+  }
 
   function toast(msg) {
     const el = document.getElementById('toast');
@@ -168,13 +203,14 @@
   let state = loadState();
   function saveAndSync() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const payload = Object.assign({}, state, { updatedAt: Date.now() });
     if (bc) {
-      try {
-        bc.postMessage({
-          type: 'SYNC',
-          payload: Object.assign({}, state, { updatedAt: Date.now() })
-        });
-      } catch (e) {}
+      try { bc.postMessage({ type: 'SYNC', payload }); } catch (e) {}
+    }
+    if (sbClient) {
+      sbClient.from('portal_state').upsert({ id: 'live', payload, updated_at: payload.updatedAt }).then(({ error }) => {
+        if (error) toast('Supabase Save Error: ' + error.message);
+      });
     }
   }
   function loginAdmin() {
@@ -223,7 +259,14 @@
     state.promos[1].title = document.getElementById('promo1Title').value.trim() || 'Promo 2';
     state.promos[1].url = document.getElementById('promo1Url').value.trim() || 'https://example.com';
     state.instructionBn = document.getElementById('instructionBn').value.trim() || defaultState.instructionBn;
-    saveAndSync(); toast('Saved & synced');
+
+    const sbUrl = document.getElementById('sbUrl').value.trim();
+    const sbKey = document.getElementById('sbKey').value.trim();
+    if (sbUrl && sbKey) {
+      localStorage.setItem(SB_CFG_KEY, JSON.stringify({ url: sbUrl, key: sbKey }));
+      initSupabaseRealtime();
+    }
+    saveAndSync(); toast('Saved & broadcasted');
   }
   function approveDep(id) {
     const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
@@ -260,14 +303,15 @@
     document.getElementById('nagadNo').value = state.nagadNo;
     document.getElementById('promo0Title').value = state.promos[0].title;
     document.getElementById('promo0Url').value = state.promos[0].url;
-    document.getElementById('promo1Title').value = state.promos[1].title;
-    document.getElementById('promo1Url').value = state.promos[1].url;
-    document.getElementById('instructionBn').value = state.instructionBn;
+    const cfg = getSbConfig() || {};
+    document.getElementById('sbUrl').value = cfg.url || '';
+    document.getElementById('sbKey').value = cfg.key || '';
 
     document.getElementById('depBody').innerHTML = state.deposits.length ? state.deposits.map(d => `<tr><td>${d.userContact}</td><td>${d.method}</td><td>৳${d.amount}</td><td>${d.trxId}</td><td>${d.status}</td><td>${d.status === 'pending' ? `<button class="btn btn-ok" onclick="approveDep('${d.id}')">Approve</button>` : 'Approved'}</td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No deposits</td></tr>';
     document.getElementById('userBody').innerHTML = state.users.length ? state.users.map(u => `<tr><td>${u.name}</td><td>${u.contact}</td><td>৳${u.balance}</td><td>৳${u.commission || 0}</td><td>${u.kyc}</td><td class="row-actions"><button class="btn btn-ok" onclick="adjustUser('${u.id}','balance',500)">+500</button><button class="btn btn-ok" onclick="adjustUser('${u.id}','commission',200)">+C200</button>${u.kyc !== 'approved' ? `<button class="btn btn-ok" onclick="approveKyc('${u.id}')">KYC</button>` : ''}<button class="btn btn-del" onclick="deleteUser('${u.id}')">Delete</button></td></tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">No users</td></tr>';
   }
   render();
+  initSupabaseRealtime();
 </script>
 </body>
 </html>
