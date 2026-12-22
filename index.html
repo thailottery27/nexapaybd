@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nexa Pay — User Panel</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f4f6f9; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+    .card { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); width: 100%; max-width: 400px; }
+    h1 { margin-top: 0; font-size: 1.4rem; color: #111827; }
+    .row { display: flex; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid #e5e7eb; }
+    .label { color: #6b7280; }
+    .value { font-weight: 600; color: #111827; }
+    .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.85rem; background: #dcfce7; color: #166534; }
+    .muted { font-size: 0.8rem; color: #6b7280; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Nexa Pay — User Account</h1>
+    <div class="row">
+      <span class="label">ইমেইল</span>
+      <span class="value" id="email">user@example.com</span>
+    </div>
+    <div class="row">
+      <span class="label">ব্যালেন্স</span>
+      <span class="value" id="balance">লোড হচ্ছে...</span>
+    </div>
+    <div class="row">
+      <span class="label">স্ট্যাটাস</span>
+      <span class="value"><span class="badge" id="status">...</span></span>
+    </div>
+    <p class="muted" id="live-status">রিয়েলটাইম কানেক্ট হচ্ছে...</p>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+    import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const currentEmail = 'user@example.com';
+
+    const emailEl = document.getElementById('email');
+    const balanceEl = document.getElementById('balance');
+    const statusEl = document.getElementById('status');
+    const liveEl = document.getElementById('live-status');
+
+    function renderAccount(row) {
+      emailEl.textContent = row.user_email;
+      balanceEl.textContent = `৳ ${Number(row.balance).toLocaleString('en-US')}`;
+      statusEl.textContent = row.status;
+    }
+
+    async function loadAccount() {
+      const { data, error } = await supabase
+        .from('user_accounts')
+        .select('*')
+        .eq('user_email', currentEmail)
+        .single();
+
+      if (error) {
+        liveEl.textContent = 'ডেটা লোড করতে সমস্যা হয়েছে। config.js চেক করুন।';
+        return;
+      }
+      if (data) renderAccount(data);
+    }
+
+    loadAccount();
+
+    supabase
+      .channel('user-account-live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'user_accounts',
+          filter: `user_email=eq.${currentEmail}`,
+        },
+        (payload) => {
+          if (payload.new) {
+            renderAccount(payload.new);
+            liveEl.textContent = 'অ্যাডমিন প্যানেল থেকে এইমাত্র আপডেট হয়েছে।';
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          liveEl.textContent = 'রিয়েলটাইম কানেক্টেড (লাইভ আপডেট চালু)';
+        }
+      });
+  </script>
+</body>
+</html>
