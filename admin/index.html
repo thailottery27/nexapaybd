@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+=<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -222,7 +222,28 @@
     saveInFlight = true;
     const nowTs = Date.now();
     lastSavedAt = nowTs;
-    const payload = Object.assign({}, state, { updatedAt: nowTs });
+
+    // সেভ করার আগে Supabase-এ থাকা সর্বশেষ users ও deposits মার্জ করুন
+    if (sbClient) {
+      try {
+        const { data } = await sbClient
+          .from('portal_state')
+          .select('payload')
+          .eq('id', 'live')
+          .maybeSingle();
+        if (data && data.payload) {
+          state.users = mergeRecordsById(state.users, data.payload.users);
+          state.deposits = mergeRecordsById(state.deposits, data.payload.deposits);
+        }
+      } catch (e) {}
+    }
+
+    const payload = Object.assign({}, state, {
+      users: state.users,
+      deposits: state.deposits,
+      updatedAt: nowTs
+    });
+
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (e) {
@@ -311,10 +332,6 @@
       toast('বিকাশ/নগদ ও সেটিংস লাইভ সিংক হয়েছে!');
     }
   }
-    const ok = await saveAndSync();
-    render();
-    if (ok) toast('বিকাশ/নগদ ও সেটিংস লাইভ সিংক হয়েছে!');
-  }
   function approveDep(id) {
     const d = state.deposits.find(x => x.id === id); if (!d || d.status !== 'pending') return;
     d.status = 'approved';
@@ -327,15 +344,15 @@
     u[field] = Math.max(0, Number(u[field] || 0) + delta);
     saveAndSync(); render(); toast('Updated');
   }
-  function approveKyc(id) {
-    const u = state.users.find(x => x.id === id); if (!u) return;
-    u.kyc = 'approved'; saveAndSync(); render(); toast('KYC approved');
-  }
-  function deleteUser(id) {
-    state.users = state.users.filter(x => x.id !== id);
-    state.deposits = state.deposits.filter(d => d.userId !== id);
-    if (state.currentUserId === id) state.currentUserId = null;
-    saveAndSync(); render(); toast('User deleted');
+  function mergeRecordsById(localArr, remoteArr) {
+    const map = new Map();
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
+      if (item && item.id) map.set(item.id, item);
+    });
+    (Array.isArray(localArr) ? localArr : []).forEach((item) => {
+      if (item && item.id && !map.has(item.id)) map.set(item.id, item);
+    });
+    return Array.from(map.values());
   }
   function render() {
     const authed = sessionStorage.getItem('nexapay_admin_auth') === '1';
